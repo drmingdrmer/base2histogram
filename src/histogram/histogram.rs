@@ -372,19 +372,29 @@ impl<T> Histogram<T> {
     /// For each target bucket, estimates the sample count from successive
     /// cumulative counts. The terminal bucket uses the exact source total
     /// because its upper boundary is inclusive at `u64::MAX`.
+    ///
+    /// Each period, the implicit current one included, is re-binned on its
+    /// own, and the aggregate is their sum. Re-binning is not linear, so a
+    /// re-binned aggregate could hold fewer samples in a bucket than the
+    /// re-binned stored slots, and `advance()` would subtract below zero.
     pub fn rescale(&self, width: usize) -> Histogram<T>
     where T: Clone {
         let src_scale = self.log_scale;
         let dst_scale = LogScale::get(width);
 
-        let agg_buckets = Self::rebin(src_scale, &self.aggregate.buckets, dst_scale);
-        let aggregate = Slot::from_buckets(agg_buckets, self.aggregate.data.clone());
+        let current = self.materialize_current(vec![0; src_scale.num_buckets()]);
+        let mut agg_buckets = Self::rebin(src_scale, &current, dst_scale);
 
         let mut slots = SlotQueue::new(self.slots.slot_limit);
         for src_slot in self.slots.iter_all() {
             let buckets = Self::rebin(src_scale, &src_slot.buckets, dst_scale);
+            for (sum, count) in agg_buckets.iter_mut().zip(&buckets) {
+                *sum += count;
+            }
             slots.push_back(Slot::from_buckets(buckets, src_slot.data.clone()));
         }
+
+        let aggregate = Slot::from_buckets(agg_buckets, self.aggregate.data.clone());
 
         Histogram {
             log_scale: dst_scale,
@@ -1246,6 +1256,25 @@ mod tests {
         // Evicts slot 0 (total=8), so total drops by 8
         assert_eq!(rescaled.total(), prev_total - slot0_total);
         assert_eq!(rescaled.active_slot_count(), 3);
+    }
+
+    #[test]
+    fn test_rescale_then_advance_keeps_counts_non_negative() {
+        // Adjacent buckets: the samples of 20 tilt the interpolation of the
+        // bucket of 16, so the stored slot and the aggregate re-bin differently.
+        let mut src = Histogram::<()>::with_log_scale(3, 2);
+        src.record_n(16, 10);
+        src.advance(());
+        src.record_n(20, 1000);
+
+        let mut rescaled = src.rescale(5);
+        rescaled.advance(());
+
+        assert_eq!(rescaled.total(), 1000);
+        assert!(rescaled.bucket_data().all(|b| b.count() <= 1000));
+
+        rescaled.advance(());
+        assert_eq!(rescaled.total(), 0);
     }
 
     #[test]

@@ -517,9 +517,15 @@ The `round()` preserves integer totals: since each destination count is derived 
 
 ### Rescale Scope
 
-`rescale()` re-bins every stored component independently:
-- The aggregate slot (running sum of all periods)
+`rescale()` re-bins each period independently:
 - Each historical slot in the queue
+- The implicit current period, materialized as `aggregate - Σ stored`
+
+The new aggregate is the sum of the re-binned periods. Re-binning is not
+linear: the interpolation inside a bucket depends on the counts of its
+neighbors. A re-binned aggregate could therefore hold fewer samples in a
+bucket than the re-binned historical slots, and the next `advance()` would
+subtract below zero.
 
 Each rebinned slot recomputes its `total` and `region_sums` from the new
 buckets via `Slot::from_buckets()`. Slot metadata (`T`) is cloned.
