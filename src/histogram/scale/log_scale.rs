@@ -120,7 +120,9 @@ impl LogScale {
         }
         let group_index = (bucket - g_size) / g_size;
         let offset_in_group = (bucket - g_size) % g_size;
-        ((offset_in_group | g_size) << group_index) as u64
+        // Shift in `u64`: the bounds of the last groups need all 64 bits, more than a 32-bit
+        // `usize` holds.
+        ((offset_in_group | g_size) as u64) << group_index
     }
 }
 

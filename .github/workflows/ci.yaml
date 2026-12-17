@@ -22,6 +22,30 @@ jobs:
         env:
           RUST_BACKTRACE: full
 
+  # `usize` is 32 bits wide on wasm32-wasip1, so this catches arithmetic that only fits in 64 bits.
+  wasm32:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Setup | Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup | Toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: nightly-2025-10-01
+          target: wasm32-wasip1
+
+      - name: Install wasmtime
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasmtime
+
+      - name: Test
+        run: cargo test --target wasm32-wasip1
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+
   lint:
     runs-on: ubuntu-latest
 
